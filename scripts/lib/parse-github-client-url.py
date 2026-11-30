@@ -70,21 +70,22 @@ def parse_github_client_url(raw: str) -> tuple[str, str, str]:
             _reject("only /releases/tag/<tag> Release URLs are accepted")
         if len(decoded) < 5 or not decoded[4]:
             _reject("missing release tag")
-        if len(decoded) > 5:
-            _reject("unexpected path after the release tag; percent-encode slashes in the tag as %2F")
-        ref = decoded[4]
+        # Remaining segments are the tag, so both rc/1.2 and rc%2F1.2 work.
+        ref = "/".join(decoded[4:])
         mode = "release"
     elif kind == "tree":
-        if not decoded[3]:
+        if len(decoded) < 4 or not decoded[3]:
             _reject("missing tree ref")
-        if len(decoded) > 4:
-            _reject("unexpected path after the tree ref; percent-encode slashes in the branch as %2F")
-        ref = decoded[3]
+        # Remaining segments are the ref, so a normal /tree/<branch> URL
+        # works when the branch name itself contains slashes. %2F still works.
+        ref = "/".join(decoded[3:])
         mode = "source"
     else:
         _reject("only /releases/tag/<tag> or /tree/<ref> URLs are accepted")
 
-    if not ref or ref in (".", "..") or "\\" in ref:
+    if not ref or "\\" in ref:
+        _reject("invalid ref")
+    if any(part in (".", "..") for part in ref.split("/")):
         _reject("invalid ref")
     if not REF_RE.match(ref):
         _reject("invalid characters in ref")

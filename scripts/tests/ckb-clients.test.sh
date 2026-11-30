@@ -288,7 +288,15 @@ assert_eq "percent-encoded slash in release tag" "rc/1.2" "$(printf '%s\n' "$par
 parsed="$(parse_url 'https://github.com/example/private-ckb/tree/develop/')"
 assert_eq "trailing slash on tree URL is accepted" "develop" "$(printf '%s\n' "$parsed" | url_field REF)"
 
-assert_fail "unencoded path after tree is rejected" parse_url 'https://github.com/example/private-ckb/tree/develop/src'
+parsed="$(parse_url 'https://github.com/example/private-ckb/tree/feature/foo')"
+assert_eq "unencoded slash in tree ref" "feature/foo" "$(printf '%s\n' "$parsed" | url_field REF)"
+parsed="$(parse_url 'https://github.com/example/private-ckb/releases/tag/rc/1.2')"
+assert_eq "unencoded slash in release tag" "rc/1.2" "$(printf '%s\n' "$parsed" | url_field REF)"
+
+parsed="$(parse_url 'https://github.com/Ticoworld/ckb-light-client/tree/fix/shared-canonical-state-wo22')"
+assert_eq "slash branch tree URL mode" "source" "$(printf '%s\n' "$parsed" | url_field MODE)"
+assert_eq "slash branch tree URL repo" "Ticoworld/ckb-light-client" "$(printf '%s\n' "$parsed" | url_field REPO)"
+assert_eq "slash branch tree URL ref" "fix/shared-canonical-state-wo22" "$(printf '%s\n' "$parsed" | url_field REF)"
 assert_fail "userinfo in URL is rejected" parse_url 'https://user:token@github.com/example/private-ckb/tree/develop'
 assert_fail "http URL is rejected" parse_url 'http://github.com/example/private-ckb/tree/develop'
 assert_fail "unexpected host is rejected" parse_url 'https://evil.example/example/private-ckb/tree/develop'
@@ -321,6 +329,11 @@ assert_eq "light tree URL selects source" "source" "$(printf '%s\n' "$resolved" 
 assert_eq "light tree URL keeps develop" "develop" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_LIGHT_REF=/{print $2}')"
 assert_eq "light tree URL leaves official ckb on release" "release" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_SOURCE=/{print $2}')"
 assert_eq "official light tree may still upload" "true" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_CLIENTS_SHOULD_UPLOAD=/{print $2}')"
+
+resolved="$(run_resolve INPUT_LIGHT_CLIENT_URL='https://github.com/Ticoworld/ckb-light-client/tree/fix/shared-canonical-state-wo22' 2>/dev/null)"
+assert_eq "slash branch light tree URL selects source" "source" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_LIGHT_SOURCE=/{print $2}')"
+assert_eq "slash branch light tree URL repo" "Ticoworld/ckb-light-client" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_LIGHT_REPO=/{print $2}')"
+assert_eq "slash branch light tree URL ref" "fix/shared-canonical-state-wo22" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_LIGHT_REF=/{print $2}')"
 
 resolved="$(run_resolve INPUT_CKB_URL='https://github.com/example/private-ckb/releases/tag/v1.2.3-rc1' 2>/tmp/ckb-url-release.err)"
 assert_eq "ckb releases/tag URL selects release" "release" "$(printf '%s\n' "$resolved" | awk -F= '/^CKB_SOURCE=/{print $2}')"

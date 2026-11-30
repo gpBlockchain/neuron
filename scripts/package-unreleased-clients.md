@@ -34,9 +34,12 @@ mode, the values must match the URL; conflicts are rejected rather than
 silently overridden.
 
 Only `https://github.com/...` URLs are accepted. Userinfo, other hosts,
-`releases/download` asset links, and extra path segments after `/tree/`
-are rejected. If a branch name contains slashes, percent-encode them as
-`%2F` instead of adding extra unencoded path segments. The workflow never
+and `releases/download` asset links are rejected. Branch or tag names
+that contain slashes can be pasted as a normal `/tree/<branch>` or
+`/releases/tag/<tag>` URL; `%2F` encoding is also accepted. The rest of
+the path after `/tree/` or `/releases/tag/` is treated as the ref, so
+paste the branch or tag page itself rather than a subdirectory or file
+URL. The workflow never
 sends `NEURON_DEP_GITHUB_TOKEN` to a host taken from a user-supplied URL;
 it only calls `api.github.com` and `github.com` using the parsed
 `owner/repo` and ref.
