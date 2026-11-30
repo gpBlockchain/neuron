@@ -146,14 +146,20 @@ jobs:
           if [ "${CKB_CLIENTS_SHOULD_UPLOAD:-false}" = true ] && [ "$sensitive" = false ]; then
             sync_installers=true
           elif [ "$PRIVATE_UPLOAD_OPT_IN" = true ] && [ "${UPLOAD_PACKAGES:-false}" = true ]; then
+            approved_light=false
+            if [ "$CKB_LIGHT_SOURCE" = source ]; then
+              if [ "$CKB_LIGHT_REPO" = nervosnetwork/ckb-light-client ] && [ "$CKB_LIGHT_REF" = develop ]; then
+                approved_light=true
+              elif [ "$CKB_LIGHT_REPO" = Ticoworld/ckb-light-client ] && [ "$CKB_LIGHT_REF" = fix/shared-canonical-state-wo22 ]; then
+                approved_light=true
+              fi
+            fi
             if [ "$sensitive" != true ] ||
                [ "$CKB_REPO" != nervosnetwork/ckb-private ] ||
                [ "$CKB_SOURCE" != release ] ||
                [ "$CKB_REF" != v0.211.0-rc3 ] ||
-               [ "$CKB_LIGHT_REPO" != nervosnetwork/ckb-light-client ] ||
-               [ "$CKB_LIGHT_SOURCE" != source ] ||
-               [ "$CKB_LIGHT_REF" != develop ]; then
-              echo "::error::Private installer upload is limited to the approved CKB rc3 + public light-client develop inputs."
+               [ "$approved_light" != true ]; then
+              echo "::error::Private installer upload is limited to the approved CKB rc3 plus official light-client develop or Ticoworld/ckb-light-client fix/shared-canonical-state-wo22."
               exit 1
             fi
             sync_installers=true

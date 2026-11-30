@@ -513,26 +513,45 @@ for a in assets:
   fi
 }
 
+# Git that never sends ambient Actions credentials or a dependency token.
+# A token scoped to a private dependency cannot authenticate public clones.
+ckb_clients_git_without_credentials() {
+  env GIT_TERMINAL_PROMPT=0 git \
+    -c credential.helper= \
+    -c http.extraheader= \
+    -c http.https://github.com/.extraheader= \
+    "$@"
+}
+
+# True when the repo is readable without credentials. Private or missing
+# repos fail this check. Do not pass a token; "non-official" is not assumed private.
+ckb_clients_repo_is_public() {
+  local repo
+  repo="$(ckb_clients_trim "$1")"
+  ckb_clients_git_without_credentials ls-remote --quiet "https://github.com/${repo}.git" >/dev/null 2>&1
+}
+
 ckb_clients_clone_ref() {
   local repo ref dest
   repo="$(ckb_clients_trim "$1")"
   ref="$(ckb_clients_trim "$2")"
   dest="$(ckb_clients_trim "$3")"
   local token xtrace_was_on=0 st=0
-  local -a clone_git=(git)
+  local -a clone_git
   rm -rf "$dest"
   mkdir -p "$(dirname "$dest")"
   case "$-" in *x*) xtrace_was_on=1; set +x ;; esac
-  if ckb_clients_is_official_repo "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')"; then
-    # A token scoped to a private dependency cannot authenticate public clones.
-    # Ignore ambient GitHub auth headers and credential helpers for these repos.
-    clone_git=(env GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= -c http.https://github.com/.extraheader=)
-  else
-    token="$(ckb_clients_token)"
-    if [ -n "$token" ]; then
-      # extraheader keeps the token out of the remote URL and git logs.
-      clone_git+=( -c "http.extraheader=AUTHORIZATION: bearer $token" )
-    fi
+
+  # Official public repos, and any non-official repo that is publicly readable,
+  # must be cloned without CKB_CLIENT_TOKEN and without the ambient GITHUB_TOKEN
+  # header. Only a repo that is not publicly readable uses the dependency token.
+  clone_git=(ckb_clients_git_without_credentials)
+  token="$(ckb_clients_token)"
+  if ! ckb_clients_is_official_repo "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" \
+     && [ -n "$token" ] \
+     && ! ckb_clients_repo_is_public "$repo"; then
+    # extraheader keeps the token out of the remote URL and git logs.
+    clone_git+=( -c "http.extraheader=AUTHORIZATION: bearer $token" )
   fi
 
   "${clone_git[@]}" clone --depth 1 --branch "$ref" "https://github.com/${repo}.git" "$dest" || st=$?
