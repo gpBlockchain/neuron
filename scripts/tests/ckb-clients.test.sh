@@ -392,6 +392,152 @@ assert_eq "manifest records resolved sha" "cafebabe" "$(python3 -c 'import json,
 assert_eq "manifest ckb ref" "v0.209.0" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ckb"]["ref"])' "$tmp_manifest")"
 rm -f "$tmp_manifest"
 
+# --- clone authentication: public forks must not send the private dep token ---
+CLONE_TEST_TOKEN="ckb-client-test-token"
+_orig_repo_is_public="$(declare -f ckb_clients_repo_is_public)"
+
+setup_git_stub() {
+  local dir log
+  dir="$(mktemp -d)"
+  log="$dir/git.log"
+  cat > "$dir/git" <<'EOF'
+#!/usr/bin/env bash
+{
+  printf 'invocation GIT_TERMINAL_PROMPT=%s\n' "${GIT_TERMINAL_PROMPT-}"
+  for arg in "$@"; do
+    printf 'arg:%s\n' "$arg"
+  done
+} >> "${GIT_STUB_LOG:?}"
+cmd=""
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -c|-C)
+      shift
+      [ "$#" -gt 0 ] && shift
+      continue
+      ;;
+    --*)
+      args+=("$1")
+      shift
+      continue
+      ;;
+    -*)
+      shift
+      continue
+      ;;
+    *)
+      cmd="$1"
+      shift
+      args+=("$@")
+      break
+      ;;
+  esac
+done
+if [ "$cmd" = "clone" ]; then
+  dest="${args[$((${#args[@]} - 1))]}"
+  mkdir -p "$dest"
+fi
+exit 0
+EOF
+  chmod +x "$dir/git"
+  printf '%s %s' "$dir" "$log"
+}
+
+run_clone_auth_case() {
+  local visibility="$1" repo="$2" ref="$3"
+  local stub dest st
+  stub="$(setup_git_stub)"
+  CLONE_STUB_DIR="${stub%% *}"
+  GIT_STUB_LOG="${stub#* }"
+  export GIT_STUB_LOG
+  dest="$CLONE_STUB_DIR/dest"
+  if [ "$visibility" = "public" ]; then
+    ckb_clients_repo_is_public() { return 0; }
+  elif [ "$visibility" = "private" ]; then
+    ckb_clients_repo_is_public() { return 1; }
+  elif [ "$visibility" = "spy-private" ]; then
+    CLONE_PROBE_CALLED=0
+    ckb_clients_repo_is_public() { CLONE_PROBE_CALLED=1; return 1; }
+  else
+    echo "unknown visibility: $visibility" >&2
+    return 2
+  fi
+  set +e
+  PATH="$CLONE_STUB_DIR:$PATH" CKB_CLIENT_TOKEN="$CLONE_TEST_TOKEN" \
+    NEURON_DEP_GITHUB_TOKEN="" \
+    ckb_clients_clone_ref "$repo" "$ref" "$dest"
+  st=$?
+  set -e
+  eval "$_orig_repo_is_public"
+  return "$st"
+}
+
+git_stub_has_exact_arg() {
+  grep -Fxq "arg:$1" "$GIT_STUB_LOG"
+}
+
+git_stub_has_arg_prefix() {
+  grep -Fq "arg:$1" "$GIT_STUB_LOG"
+}
+
+assert_ok "official public clone strips ambient auth and skips visibility probe" \
+  run_clone_auth_case spy-private nervosnetwork/ckb-light-client develop
+assert_eq "official public clone does not probe visibility" "0" "${CLONE_PROBE_CALLED:-unset}"
+if git_stub_has_exact_arg "credential.helper=" \
+   && git_stub_has_exact_arg "http.extraheader=" \
+   && git_stub_has_exact_arg "http.https://github.com/.extraheader=" \
+   && grep -Fq "GIT_TERMINAL_PROMPT=0" "$GIT_STUB_LOG"; then
+  PASS=$((PASS + 1))
+  echo "ok - official public clone clears ambient git credentials"
+else
+  FAILS=$((FAILS + 1))
+  echo "not ok - official public clone did not clear ambient git credentials"
+fi
+if git_stub_has_arg_prefix "http.extraheader=AUTHORIZATION:" \
+   || git_stub_has_arg_prefix "$CLONE_TEST_TOKEN"; then
+  FAILS=$((FAILS + 1))
+  echo "not ok - official public clone must not send the private token"
+else
+  PASS=$((PASS + 1))
+  echo "ok - official public clone does not send the private token"
+fi
+rm -rf "$CLONE_STUB_DIR"
+
+assert_ok "public fork clone succeeds with a private token in the environment" \
+  run_clone_auth_case public Ticoworld/ckb-light-client fix/shared-canonical-state-wo22
+if git_stub_has_exact_arg "credential.helper=" \
+   && git_stub_has_exact_arg "http.extraheader=" \
+   && git_stub_has_exact_arg "http.https://github.com/.extraheader=" \
+   && git_stub_has_exact_arg "https://github.com/Ticoworld/ckb-light-client.git" \
+   && ! git_stub_has_arg_prefix "http.extraheader=AUTHORIZATION:" \
+   && ! git_stub_has_arg_prefix "$CLONE_TEST_TOKEN"; then
+  PASS=$((PASS + 1))
+  echo "ok - public fork clone does not send the private token"
+else
+  FAILS=$((FAILS + 1))
+  echo "not ok - public fork clone must not send the private token or put it in the URL"
+fi
+rm -rf "$CLONE_STUB_DIR"
+
+assert_ok "private non-official clone still authenticates" \
+  run_clone_auth_case private example/private-ckb v1.2.3-rc1
+if git_stub_has_exact_arg "credential.helper=" \
+   && git_stub_has_exact_arg "http.extraheader=" \
+   && git_stub_has_exact_arg "http.https://github.com/.extraheader=" \
+   && git_stub_has_exact_arg "http.extraheader=AUTHORIZATION: bearer $CLONE_TEST_TOKEN" \
+   && git_stub_has_exact_arg "https://github.com/example/private-ckb.git"; then
+  PASS=$((PASS + 1))
+  echo "ok - private non-official clone sends the dependency token after clearing ambient auth"
+else
+  FAILS=$((FAILS + 1))
+  echo "not ok - private non-official clone should authenticate with the dependency token only"
+fi
+# Do not print the stub log: it may contain the test token.
+rm -rf "$CLONE_STUB_DIR"
+eval "$_orig_repo_is_public"
+unset CLONE_STUB_DIR GIT_STUB_LOG CLONE_PROBE_CALLED CLONE_TEST_TOKEN _orig_repo_is_public
+
 # --- live public URL check for default assets (no download of archives) ---
 if command -v curl >/dev/null 2>&1; then
   ckb_asset="$(ckb_clients_ckb_asset_name linux "" "$DEFAULT_CKB_REF")"
