@@ -32,7 +32,7 @@ on:
         type: boolean
         default: true
       upload_private_packages:
-        description: "Allow signed-in GitHub readers to download the specified private CKB rc3 in Windows/Linux test installers for 1 day."
+        description: "Allow signed-in GitHub readers to download Windows/Linux test installers that include private or non-official CKB clients, for 1 day. Required for sync jobs when using those clients."
         type: boolean
         default: false
 
@@ -146,22 +146,8 @@ jobs:
           if [ "${CKB_CLIENTS_SHOULD_UPLOAD:-false}" = true ] && [ "$sensitive" = false ]; then
             sync_installers=true
           elif [ "$PRIVATE_UPLOAD_OPT_IN" = true ] && [ "${UPLOAD_PACKAGES:-false}" = true ]; then
-            approved_light=false
-            if [ "$CKB_LIGHT_SOURCE" = source ]; then
-              if [ "$CKB_LIGHT_REPO" = nervosnetwork/ckb-light-client ] && [ "$CKB_LIGHT_REF" = develop ]; then
-                approved_light=true
-              elif [ "$CKB_LIGHT_REPO" = Ticoworld/ckb-light-client ] && [ "$CKB_LIGHT_REF" = fix/shared-canonical-state-wo22 ]; then
-                approved_light=true
-              fi
-            fi
-            if [ "$sensitive" != true ] ||
-               [ "$CKB_REPO" != nervosnetwork/ckb-private ] ||
-               [ "$CKB_SOURCE" != release ] ||
-               [ "$CKB_REF" != v0.211.0-rc3 ] ||
-               [ "$approved_light" != true ]; then
-              echo "::error::Private installer upload is limited to the approved CKB rc3 plus official light-client develop or Ticoworld/ckb-light-client fix/shared-canonical-state-wo22."
-              exit 1
-            fi
+            # Opt-in private uploads are not limited to a specific CKB/light-client
+            # allowlist. The repo, wasm branch, and upload_private_packages gates remain.
             sync_installers=true
             private_retention=1
           fi
