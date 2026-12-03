@@ -71,7 +71,7 @@ const formatSpawnResult = (result: ReturnType<typeof spawnSync>): string => {
   return parts.join('\n').trim()
 }
 
-const runCkbMigrate = (binary: string, decPath: string, args: string[], logPath: string) => {
+const runCkbMigrate = (binary: string, args: string[], logPath: string) => {
   const command = [binary, ...args].join(' ')
   console.log(command)
   appendCkbLog(logPath, `$ ${command}\n`)
@@ -90,7 +90,7 @@ const runCkbMigrate = (binary: string, decPath: string, args: string[], logPath:
 // Official CKB pattern: `if ckb migrate --check; then ckb migrate --force; fi`
 const migrateCkbDataIfNeeded = (binary: string, decPath: string, logPath: string) => {
   console.log('check ckb migrate')
-  const check = runCkbMigrate(binary, decPath, ['migrate', '--check', '-C', decPath], logPath)
+  const check = runCkbMigrate(binary, ['migrate', '--check', '-C', decPath], logPath)
   if (check.status === MIGRATE_CHECK_NOT_NEEDED) {
     console.log('CKB data does not need migrate')
     return
@@ -99,7 +99,7 @@ const migrateCkbDataIfNeeded = (binary: string, decPath: string, logPath: string
     throw new Error(`ckb migrate --check failed: ${formatSpawnResult(check)}\nSee ${logPath}`)
   }
   console.log('CKB data needs migrate; running ckb migrate --force')
-  const migrated = runCkbMigrate(binary, decPath, ['migrate', '--force', '-C', decPath], logPath)
+  const migrated = runCkbMigrate(binary, ['migrate', '--force', '-C', decPath], logPath)
   if (migrated.status !== 0 || migrated.error) {
     throw new Error(`ckb migrate --force failed: ${formatSpawnResult(migrated)}\nSee ${logPath}`)
   }
