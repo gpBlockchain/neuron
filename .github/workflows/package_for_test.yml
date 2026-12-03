@@ -231,13 +231,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          if [ "$CKB_CLIENTS_SENSITIVE" = true ]; then
-            exec 3>&1
-            umask 077
-            log_dir="$(cygpath -u "$RUNNER_TEMP")"
-            exec > "$log_dir/neuron-private-package.log" 2>&1
-            trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "::error::Windows packaging failed during ${phase:-setup} (exit $rc); private build logs were not shared." >&3; fi' EXIT
-          fi
           if [ "$CKB_SOURCE" = source ] || [ "$CKB_LIGHT_SOURCE" = source ]; then
             phase="native Perl preflight"
             # The MSYS Perl bundled with Git lacks modules needed by vendored
@@ -273,12 +266,6 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          if [ "$CKB_CLIENTS_SENSITIVE" = true ]; then
-            exec 3>&1
-            umask 077
-            exec > "$RUNNER_TEMP/neuron-private-package.log" 2>&1
-            trap 'if [ "$?" -ne 0 ]; then echo "::error::Packaging failed; private build logs were not shared." >&3; fi' EXIT
-          fi
           ./scripts/download-ckb.sh
           yarn package:test linux
         env:
@@ -360,7 +347,7 @@ jobs:
           edit-mode: append
 
       - name: Comment by workflow dispatch
-        if: ${{ github.event_name == 'workflow_dispatch' && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         uses: peter-evans/commit-comment@v3
         with:
           body: |
@@ -406,24 +393,16 @@ jobs:
           path: packages/sync-test
       - name: ubuntu run
         run: |
-          if [ "$PRIVATE_SYNC" = true ]; then
-            exec 3>&1
-            umask 077
-            exec > "$RUNNER_TEMP/neuron-private-sync.log" 2>&1
-            trap 'if [ "$?" -ne 0 ]; then echo "::error::Neuron sync failed; private test logs were not shared." >&3; fi' EXIT
-          fi
           cd packages/sync-test
           yarn
           bash scripts/prepare_neuron_linux.sh
           xvfb-run --auto-servernum yarn sync-test
-        env:
-          PRIVATE_SYNC: ${{ needs.packaging.outputs.sensitive }}
       - name: tar result
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         run: |
           tar -zcvf tmp.ubuntu-22.04.tar.gz packages/sync-test/tmp
       - name: Publish reports
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: jfoa-build-reports-${{ runner.os }}
@@ -451,24 +430,18 @@ jobs:
         run: |
           cd packages\sync-test
           function Run-SyncStep($action) {
-            if ($env:PRIVATE_SYNC -eq 'true') {
-              & $action *>> "$env:RUNNER_TEMP/neuron-private-sync.log"
-            } else {
-              & $action
-            }
+            & $action
             if ($LASTEXITCODE -ne 0) { throw 'Neuron native sync step failed.' }
           }
           Run-SyncStep { yarn }
           Run-SyncStep { .\scripts\prepare_neuron_windows.bat }
           Run-SyncStep { yarn sync-test }
-        env:
-          PRIVATE_SYNC: ${{ needs.packaging.outputs.sensitive }}
       - name: tar result
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         run: |
           tar -zcvf tmp.windows-2022.tar.gz packages/sync-test/tmp
       - name: Publish reports
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: jfoa-build-reports-${{ runner.os }}
@@ -518,12 +491,6 @@ jobs:
       - name: ubuntu run
         if: matrix.os == 'ubuntu-22.04'
         run: |
-          if [ "$PRIVATE_SYNC" = true ]; then
-            exec 3>&1
-            umask 077
-            exec > "$RUNNER_TEMP/neuron-private-sync.log" 2>&1
-            trap 'if [ "$?" -ne 0 ]; then echo "::error::Neuron sync failed; private test logs were not shared." >&3; fi' EXIT
-          fi
           cd packages/sync-test
           yarn
           bash scripts/prepare_neuron_linux.sh
@@ -534,14 +501,12 @@ jobs:
           bash build.sh
           cd ../
           xvfb-run --auto-servernum yarn sync-wasm-test
-        env:
-          PRIVATE_SYNC: ${{ needs.packaging.outputs.sensitive }}
       - name: tar result
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         run: |
           tar -zcvf tmp.${{ matrix.os  }}.tar.gz packages/sync-test/tmp
       - name: Publish reports
-        if: ${{ (failure() || cancelled()) && needs.packaging.outputs.sensitive == 'false' }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: jfoa-build-reports-wasm-${{ runner.os }}
