@@ -39,10 +39,21 @@ copy_light_configs() {
 extract_archive() {
   local archive="$1"
   local dest="$2"
+  local platform="$3"
   mkdir -p "$dest"
   case "$archive" in
     *.zip)
-      unzip -q -o "$archive" -d "$dest"
+      if [ "$platform" = "win" ]; then
+        # Git Bash on hosted Windows runners does not guarantee unzip.
+        local archive_win dest_win
+        archive_win="$(cygpath -aw "$archive")" || return
+        dest_win="$(cygpath -aw "$dest")" || return
+        NEURON_ZIP_SOURCE="$archive_win" NEURON_ZIP_DEST="$dest_win" \
+          powershell.exe -NoProfile -NonInteractive -Command \
+          '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:NEURON_ZIP_SOURCE -DestinationPath $env:NEURON_ZIP_DEST -Force'
+      else
+        unzip -q -o "$archive" -d "$dest"
+      fi
       ;;
     *.tar.gz|*.tgz)
       tar -xzf "$archive" -C "$dest"
@@ -85,7 +96,7 @@ obtain_ckb_release() {
   ckb_clients_download_release_asset "$CKB_REPO" "$CKB_REF" "$filename" "$archive"
   local extracted="$BUILD_WORKDIR/ckb-extract-${platform}${arch}"
   rm -rf "$extracted"
-  extract_archive "$archive" "$extracted"
+  extract_archive "$archive" "$extracted" "$platform"
   local bin
   if [ "$platform" = "win" ]; then
     bin="$(find_one "$extracted" ckb.exe)"
@@ -114,7 +125,7 @@ obtain_light_release() {
   ckb_clients_download_release_asset "$CKB_LIGHT_REPO" "$CKB_LIGHT_REF" "$filename" "$archive"
   local extracted="$BUILD_WORKDIR/light-extract-${platform}"
   rm -rf "$extracted"
-  extract_archive "$archive" "$extracted"
+  extract_archive "$archive" "$extracted" "$platform"
   local bin
   if [ "$platform" = "win" ]; then
     bin="$(find_one "$extracted" ckb-light-client.exe)"
